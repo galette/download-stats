@@ -11,6 +11,15 @@
 # from zero each time it is replaced.
 #
 # Running it again the same day replaces that day's lines.
+#
+# The dates of every release go to data/releases.csv, rewritten each time
+# except for a repository that could not be read, whose lines are kept:
+#
+#   repo,tag,created_at,published_at
+#
+# created_at is the date of the tagged commit, the version's own date;
+# published_at is when the release went out on GitHub, years later for the old
+# versions uploaded there afterwards.
 
 set -euo pipefail
 
@@ -28,7 +37,9 @@ mapfile -t repos < <(
 )
 
 rows=$(mktemp)
-trap 'rm -f "$rows"' EXIT
+releases=$(mktemp)
+read_repos=$(mktemp)
+trap 'rm -f "$rows" "$releases" "$read_repos"' EXIT
 
 for repo in "${repos[@]}"; do
     # A missing repository is worth a warning, not a lost day for the others.
@@ -40,6 +51,10 @@ for repo in "${repos[@]}"; do
     jq -r --arg date "$date" --arg repo "$repo" \
         '.[] | .tag_name as $tag | .assets[] | [$date, $repo, $tag, .name, .download_count] | @csv' \
         <<< "$json" >> "$rows"
+    jq -r --arg repo "$repo" \
+        '.[] | select(.published_at != null) | [$repo, .tag_name, .created_at, .published_at] | @csv' \
+        <<< "$json" >> "$releases"
+    echo "\"${repo}\"" >> "$read_repos"
 done
 
 if [ ! -s "$rows" ]; then
@@ -57,5 +72,16 @@ kept=$(mktemp)
 grep -v "^\"${date}\"," "$file" > "$kept" || true
 sort -t, -k2,2 -k3,3 -k4,4 "$rows" >> "$kept"
 mv "$kept" "$file"
+
+# Releases of the repositories read this time are replaced, the others kept.
+releases_file=data/releases.csv
+kept=$(mktemp)
+echo 'repo,tag,created_at,published_at' > "$kept"
+if [ -f "$releases_file" ]; then
+    tail -n +2 "$releases_file" | grep -v -F -f <(sed 's/$/,/' "$read_repos") >> "$kept" || true
+fi
+cat "$releases" >> "$kept"
+{ head -n 1 "$kept"; tail -n +2 "$kept" | sort -t, -k1,1 -k3,3; } > "$releases_file"
+rm -f "$kept"
 
 echo "$(wc -l < "$rows") assets counted on ${date} in ${file}"
