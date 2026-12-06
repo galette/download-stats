@@ -64,9 +64,11 @@ bin/aggregate && python3 -m http.server -d site
 
 ## awstats history
 
-awstats keeps one file per month in `/var/lib/awstats/galette.eu/` on the server. Copy them,
-then read them all once; afterwards the current month whenever it is wanted, the months read
-replacing their lines:
+awstats keeps one file per month in `/var/lib/awstats/galette.eu/` on the server. Every day,
+the server reads this month and the last one with `bin/awstats-extract` and pushes
+`data/awstats.csv` here, with `download_stats/` of
+[galette-server-scripts](https://github.com/galette/galette-server-scripts). The history
+before was read once, from a copy of every file, the months read replacing their lines:
 
 ```sh
 scp 'ulysses.fr:/var/lib/awstats/galette.eu/awstats*.galette.eu.txt' /some/dir/
