@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Turn the daily counts of data/ into the JSON the statistics page reads.
+
+    bin/aggregate [output]      (default: site/data.json)
+
+GitHub only gives a running total per asset. Downloads between two collects
+are the difference between them, with two exceptions:
+
+- a count lower than the last one seen is an asset replaced since, a nightly
+  most of the time: everything it shows was downloaded since, and what the old
+  one got after the last collect is lost;
+- an asset first seen after the first day collected was uploaded since: all of
+  its count is new.
+
+The first day collected is the baseline: its counts are all the history there
+is, with no date. Signatures (.asc) are not downloads and are left out.
+
+Two monthly sources add the archives that never reached GitHub:
+data/awstats.csv, written by bin/awstats-extract, those served from the disk of
+galette.eu; data/tuxfamily.csv, written by bin/tuxfamily-fetch, those of
+download.tuxfamily.org, which served the releases until April 2024.
+"""
+
+import csv
+import glob
+import json
+import os
+import re
+import sys
+from collections import defaultdict
+from datetime import datetime, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CORE = 'galette/galette'
+NIGHTLY = 'galette/nightly'
+PLUGINS = 'galette-plugins/'
+
+
+def project_of(repo, tag):
+    """The repository an asset belongs to: galette/nightly holds the nightly
+    of every project, its tag names it."""
+    if repo != NIGHTLY:
+        return repo
+    return CORE if tag == 'galette' else PLUGINS + tag
+
+
+def is_nightly(asset):
+    return asset.endswith('-dev.tar.bz2')
+
+
+def read_counts():
+    """{date: {(repo, tag, asset): count}}, signatures left out."""
+    days = defaultdict(dict)
+    for path in sorted(glob.glob(os.path.join(ROOT, 'data', '[0-9]*.csv'))):
+        with open(path, newline='') as f:
+            for row in csv.DictReader(f):
+                if row['asset'].endswith('.asc'):
+                    continue
+                key = (row['repo'], row['tag'], row['asset'])
+                days[row['date']][key] = int(row['download_count'])
+    return dict(sorted(days.items()))
+
+
+def classify(repo, tag, asset):
+    project = project_of(repo, tag)
+    if is_nightly(asset):
+        return project, 'dev', 'nightly'
+    return project, tag, 'stable'
+
+
+def github(days):
+    dates = list(days)
+    baseline = defaultdict(int)
+    daily = defaultdict(int)
+    last_seen = {}
+    for i, date in enumerate(dates):
+        for key, count in days[date].items():
+            where = classify(*key)
+            if i == 0:
+                baseline[where] += count
+            else:
+                previous = last_seen.get(key)
+                if previous is None or count < previous:
+                    new = count
+                else:
+                    new = count - previous
+                if new:
+                    daily[(date,) + where] += new
+            last_seen[key] = count
+    return dates, baseline, daily
+
+
+def read_releases():
+    """Release dates, nightlies left out: they are no version."""
+    releases = []
+    path = os.path.join(ROOT, 'data', 'releases.csv')
+    if not os.path.exists(path):
+        return releases
+    with open(path, newline='') as f:
+        for row in csv.DictReader(f):
+            if row['repo'] == NIGHTLY or row['tag'] in ('nightly', 'dev'):
+                continue
+            releases.append([row['repo'], row['tag'], row['created_at'][:10], row['published_at'][:10]])
+    return releases
+
+
+def archive_names(days):
+    """Archive file name -> (project, version, kind), from every GitHub asset
+    seen: galette.eu serves the very same files."""
+    names = {}
+    for counts in days.values():
+        for repo, tag, asset in counts:
+            names[asset] = classify(repo, tag, asset)
+    return names
+
+
+def plugin_prefixes(names):
+    """Archive prefix (galette-plugin-legal-notices) -> repository, for the
+    versions galette.eu has and GitHub has not."""
+    prefixes = {}
+    for asset, (project, version, kind) in names.items():
+        if project.startswith(PLUGINS):
+            m = re.match(r'(galette-plugin-.+?)-(?:dev|\d[\w.]*)\.tar\.bz2$', asset)
+            if m:
+                prefixes[m.group(1)] = project
+    return prefixes
+
+
+MONTHLY = {'galette.eu': 'awstats.csv', 'tuxfamily': 'tuxfamily.csv'}
+
+
+def monthly_sources(names):
+    """Monthly downloads served by galette.eu and TuxFamily."""
+    monthly = defaultdict(int)
+    prefixes = plugin_prefixes(names)
+    for source, filename in MONTHLY.items():
+        path = os.path.join(ROOT, 'data', filename)
+        if not os.path.exists(path):
+            continue
+        with open(path, newline='') as f:
+            for row in csv.DictReader(f):
+                archive = row['path'].rsplit('/', 1)[-1]
+                where = names.get(archive)
+                if where is None:
+                    where = guess(row['path'], prefixes)
+                monthly[(row['month'], source) + where] += int(row['hits'])
+    return monthly
+
+
+def guess(path, prefixes):
+    """An archive GitHub never had: an old version, an old plugin, or a
+    development snapshot of download/dev/."""
+    archive = path.rsplit('/', 1)[-1]
+    name = re.sub(r'\.(tar\.bz2|tgz|tar\.gz)$', '', archive)
+    if '/dev/' in path and name.startswith('galette-'):
+        return CORE, 'dev', 'nightly'
+    m = re.match(r'(galette-plugin-.+?)-(dev|\d[\w.-]*)$', name, re.IGNORECASE)
+    if m:
+        prefix = m.group(1).lower()
+        project = prefixes.get(prefix, PLUGINS + 'plugin-' + prefix[len('galette-plugin-'):])
+        if m.group(2) == 'dev':
+            return project, 'dev', 'nightly'
+        return project, m.group(2), 'stable'
+    if name == 'galette-dev':
+        return CORE, 'dev', 'nightly'
+    # galette-sport, a variant of the 0.6x versions
+    m = re.match(r'galette-(sport-)?(\d[\w.-]*)$', name)
+    if m:
+        return CORE, ('sport-' if m.group(1) else '') + m.group(2), 'stable'
+    return 'other', archive, 'stable'
+
+
+def label(project):
+    if project == CORE:
+        return 'Galette'
+    if project.startswith(PLUGINS):
+        return project[len(PLUGINS):].removeprefix('plugin-')
+    return project
+
+
+def main():
+    output = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'site', 'data.json')
+    days = read_counts()
+    if not days:
+        sys.exit('no download count in data/')
+    dates, baseline, daily = github(days)
+    monthly = monthly_sources(archive_names(days))
+
+    totals = defaultdict(int)
+    for (project, _, _), n in baseline.items():
+        totals[project] += n
+    for (_, project, _, _), n in daily.items():
+        totals[project] += n
+    for (_, _, project, _, _), n in monthly.items():
+        totals[project] += n
+    projects = sorted(totals, key=lambda p: (p != CORE, p == 'other', -totals[p], p))
+
+    data = {
+        'generated': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'dates': dates,
+        'projects': [{'id': p, 'label': label(p)} for p in projects],
+        # [project, version, kind, downloads] before the first collect
+        'baseline': [list(k) + [n] for k, n in sorted(baseline.items()) if n],
+        # [date, project, version, kind, downloads] since the collect before
+        'daily': [list(k) + [n] for k, n in sorted(daily.items())],
+        # [month, source, project, version, kind, downloads] from galette.eu
+        # and TuxFamily
+        'monthly': [list(k) + [n] for k, n in sorted(monthly.items()) if n],
+        # [project, tag, version date, GitHub publication date]
+        'releases': read_releases(),
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
+    with open(output, 'w') as f:
+        json.dump(data, f, separators=(',', ':'))
+    print(f'{len(dates)} days, {len(data["daily"])} daily and {len(data["monthly"])} monthly figures in {output}')
+
+
+if __name__ == '__main__':
+    main()

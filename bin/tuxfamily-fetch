@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Read the archives downloaded from download.tuxfamily.org/galette/ out of the
+public awstats of TuxFamily, into data/tuxfamily.csv:
+
+    month,path,hits
+    "2019-05","/galette/galette-0.9.2.1.tar.bz2",454
+
+    bin/tuxfamily-fetch [--all | YYYY-MM...]
+
+TuxFamily served the releases until galette.eu took over in April 2024: its
+history was imported once, it is not followed any more. What it still serves
+are old versions. Its statistics are only a web page,
+https://stats.download.tuxfamily.org/galette/, one request per month. With no
+argument, the last two months are read: the previous one is complete only
+after its last day. --all reads every month since 2011, a few seconds apart.
+
+The months read replace their lines, the others are kept. Only archives are
+counted, like bin/awstats-extract does: full downloads (200), robots
+included since awstats counts a download before it looks for robots.
+"""
+
+import argparse
+import csv
+import html
+import os
+import re
+import sys
+import time
+import urllib.request
+from datetime import date
+
+URL = 'https://stats.download.tuxfamily.org/awstats.pl?config=galette&framename=mainright&output=downloads&month={month:02d}&year={year}'
+FIRST = (2011, 1)
+ROW = re.compile(r'<td class="aws"><a [^>]*>(/galette/[^<]+)</a></td><td>([\d ,.]+)</td>')
+ARCHIVE = re.compile(r'^/galette/(?!listes-galette/|archives/misc/|documentation/).*\.(tar\.bz2|tgz|tar\.gz)$')
+
+
+def months_between(start, end):
+    year, month = start
+    while (year, month) <= end:
+        yield year, month
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+
+
+def fetch(year, month):
+    request = urllib.request.Request(URL.format(year=year, month=month),
+                                     headers={'User-Agent': 'galette-download-stats'})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        page = response.read().decode('iso-8859-1')
+    counts = {}
+    for path, hits in ROW.findall(page):
+        path = re.sub('/{2,}', '/', html.unescape(path))
+        if ARCHIVE.match(path):
+            counts[path] = counts.get(path, 0) + int(re.sub(r'\D', '', hits))
+    return counts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--output', default=os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'tuxfamily.csv'))
+    parser.add_argument('--all', action='store_true', help='every month since 2011')
+    parser.add_argument('months', nargs='*', help='YYYY-MM')
+    args = parser.parse_args()
+
+    today = date.today()
+    if args.all:
+        wanted = list(months_between(FIRST, (today.year, today.month)))
+    elif args.months:
+        wanted = [tuple(int(x) for x in m.split('-')) for m in args.months]
+    else:
+        previous = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
+        wanted = [previous, (today.year, today.month)]
+
+    rows = {}
+    read = set()
+    for i, (year, month) in enumerate(wanted):
+        if i:
+            time.sleep(3)
+        key = f'{year}-{month:02d}'
+        try:
+            counts = fetch(year, month)
+        except OSError as error:
+            # A month that could not be read keeps its lines.
+            print(f'::warning::could not read {key} from TuxFamily: {error}')
+            continue
+        read.add(key)
+        for path, hits in counts.items():
+            if hits:
+                rows[(key, path)] = hits
+
+    if not read:
+        sys.exit('::error::no month read from TuxFamily')
+
+    if os.path.exists(args.output):
+        with open(args.output, newline='') as f:
+            for row in csv.DictReader(f):
+                if row['month'] not in read:
+                    rows[(row['month'], row['path'])] = int(row['hits'])
+
+    with open(args.output, 'w', newline='') as f:
+        writer = csv.writer(f, quoting=csv.QUOTE_NONNUMERIC, lineterminator='\n')
+        f.write('month,path,hits\n')
+        for (month, path), hits in sorted(rows.items()):
+            writer.writerow([month, path, hits])
+    print(f'{len(read)} months read, {len(rows)} lines in {args.output}')
+
+
+if __name__ == '__main__':
+    main()
