@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+#
+# Appends today's GitHub download counts to data/<year>.csv, one line per
+# release asset:
+#
+#   date,repo,tag,asset,download_count
+#
+# GitHub only exposes a running total per asset, since it was uploaded: a
+# count over a period is the difference between two days. The first day
+# collected is the baseline. A nightly asset replaced every night starts again
+# from zero each time it is replaced.
+#
+# Running it again the same day replaces that day's lines.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+date=${DATE:-$(date -u '+%Y-%m-%d')}
+file="data/${date%%-*}.csv"
+header='date,repo,tag,asset,download_count'
+
+# Every repository of galette-plugins, archived ones included: their releases
+# are still downloaded.
+mapfile -t repos < <(
+    printf '%s\n' galette/galette galette/nightly
+    gh repo list galette-plugins --limit 500 --json nameWithOwner --jq '.[].nameWithOwner' | sort
+)
+
+rows=$(mktemp)
+trap 'rm -f "$rows"' EXIT
+
+for repo in "${repos[@]}"; do
+    # A missing repository is worth a warning, not a lost day for the others.
+    if ! json=$(gh api --paginate "repos/${repo}/releases?per_page=100" 2>&1); then
+        echo "::warning::could not read the releases of ${repo}: ${json}"
+        continue
+    fi
+    # --paginate prints one array per page.
+    jq -r --arg date "$date" --arg repo "$repo" \
+        '.[] | .tag_name as $tag | .assets[] | [$date, $repo, $tag, .name, .download_count] | @csv' \
+        <<< "$json" >> "$rows"
+done
+
+if [ ! -s "$rows" ]; then
+    echo "::error::no download count read at all, nothing written"
+    exit 1
+fi
+
+mkdir -p data
+if [ ! -f "$file" ]; then
+    echo "$header" > "$file"
+fi
+
+# Today's lines go at the end, replacing any from an earlier run today.
+kept=$(mktemp)
+grep -v "^\"${date}\"," "$file" > "$kept" || true
+sort -t, -k2,2 -k3,3 -k4,4 "$rows" >> "$kept"
+mv "$kept" "$file"
+
+echo "$(wc -l < "$rows") assets counted on ${date} in ${file}"
