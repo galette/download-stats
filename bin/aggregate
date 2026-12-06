@@ -18,7 +18,9 @@ is, with no date. Signatures (.asc) are not downloads and are left out.
 Two monthly sources add the archives that never reached GitHub:
 data/awstats.csv, written by bin/awstats-extract, those served from the disk of
 galette.eu; data/tuxfamily.csv, written by bin/tuxfamily-fetch, those of
-download.tuxfamily.org, which served the releases until April 2024.
+download.tuxfamily.org, which served the releases until April 2024. They are
+added together: where an archive was downloaded from matters to nobody. Months
+before 2012 are left out, their figures are lost or doubtful.
 """
 
 import csv
@@ -126,24 +128,27 @@ def plugin_prefixes(names):
     return prefixes
 
 
-MONTHLY = {'galette.eu': 'awstats.csv', 'tuxfamily': 'tuxfamily.csv'}
+MONTHLY = ('awstats.csv', 'tuxfamily.csv')
+FIRST_MONTH = '2012-01'
 
 
 def monthly_sources(names):
     """Monthly downloads served by galette.eu and TuxFamily."""
     monthly = defaultdict(int)
     prefixes = plugin_prefixes(names)
-    for source, filename in MONTHLY.items():
+    for filename in MONTHLY:
         path = os.path.join(ROOT, 'data', filename)
         if not os.path.exists(path):
             continue
         with open(path, newline='') as f:
             for row in csv.DictReader(f):
+                if row['month'] < FIRST_MONTH:
+                    continue
                 archive = row['path'].rsplit('/', 1)[-1]
                 where = names.get(archive)
                 if where is None:
                     where = guess(row['path'], prefixes)
-                monthly[(row['month'], source) + where] += int(row['hits'])
+                monthly[(row['month'],) + where] += int(row['hits'])
     return monthly
 
 
@@ -191,7 +196,7 @@ def main():
         totals[project] += n
     for (_, project, _, _), n in daily.items():
         totals[project] += n
-    for (_, _, project, _, _), n in monthly.items():
+    for (_, project, _, _), n in monthly.items():
         totals[project] += n
     projects = sorted(totals, key=lambda p: (p != CORE, p == 'other', -totals[p], p))
 
@@ -203,8 +208,8 @@ def main():
         'baseline': [list(k) + [n] for k, n in sorted(baseline.items()) if n],
         # [date, project, version, kind, downloads] since the collect before
         'daily': [list(k) + [n] for k, n in sorted(daily.items())],
-        # [month, source, project, version, kind, downloads] from galette.eu
-        # and TuxFamily
+        # [month, project, version, kind, downloads] from galette.eu and
+        # TuxFamily
         'monthly': [list(k) + [n] for k, n in sorted(monthly.items()) if n],
         # [project, tag, version date, GitHub publication date]
         'releases': read_releases(),

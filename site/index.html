@@ -161,8 +161,8 @@ tbody tr.link:hover { background: var(--page); }
 
   <section class="card">
     <h2>Releases</h2>
-    <p class="note">Versions of the selected project, newest first, all time. The first 7 and 30 days are
-      only known for releases published on GitHub after the first collect.</p>
+    <p class="note">Versions of the selected project, newest first. The first 7 and 30 days are only known
+      for releases published after the first collect.</p>
     <div class="scroll" id="releases"></div>
   </section>
 
@@ -175,24 +175,20 @@ tbody tr.link:hover { background: var(--page); }
   <section class="card notes">
     <h2>How these figures are made</h2>
     <ul>
-      <li><strong>GitHub</strong> keeps a running total for each asset of
-        <a href="https://github.com/galette/galette/releases">galette/galette</a>,
-        <a href="https://github.com/galette/nightly/releases">galette/nightly</a> and
-        <a href="https://github.com/galette-plugins">galette-plugins</a>.
-        <a href="https://github.com/galette/download-stats">galette/download-stats</a> reads it every day:
-        downloads on a day are the difference with the day before. Everything counted
-        before the first collect has no date: it only shows in the totals.</li>
-      <li><strong>galette.eu</strong>: archives served from the disk of
-        <a href="https://galette.eu/download/">galette.eu/download/</a>, read from its awstats history, by month.
-        Those redirected to GitHub are not counted there again. Cloudflare serves some archives from its cache
-        without asking the server: these figures are a floor. Its history only has archives for 2005–2006, then
-        from April 2024 on.</li>
-      <li><strong>TuxFamily</strong>: archives of
-        <a href="https://download.tuxfamily.org/galette/">download.tuxfamily.org/galette/</a>, which served the
-        releases until April 2024 and still serves the links given out before, read from
-        <a href="https://stats.download.tuxfamily.org/galette/">its awstats</a>, by month. They are only counted
-        there from July 2011, nothing from 2025 to July 2026, and since August 2026 every archive gets about as
-        many downloads as the others, the oldest included: crawlers, most likely.</li>
+      <li><strong>Since 2012 only.</strong> Galette has been downloaded since 2005, but the figures of the
+        first years are unfortunately lost, or too doubtful to be shown.</li>
+      <li>Archives are counted wherever they were downloaded from:
+        <a href="https://github.com/galette/galette/releases">GitHub releases</a>, the disk of
+        <a href="https://galette.eu/download/">galette.eu</a>, and
+        <a href="https://download.tuxfamily.org/galette/">TuxFamily</a>, which served the releases until 2024.</li>
+      <li>GitHub keeps a running total for each archive:
+        <a href="https://github.com/galette/download-stats">galette/download-stats</a> reads it every day, and
+        downloads on a day are the difference with the day before. Everything counted before the first collect
+        has no date: it only shows in the totals. The other figures come from web server statistics, by
+        month.</li>
+      <li>Some figures are a floor: Cloudflare serves some archives of galette.eu from its cache, and TuxFamily
+        has no statistics from 2025 to July 2026. Since August 2026, every archive TuxFamily still serves gets
+        about as many downloads as the others, the oldest included: crawlers, most likely.</li>
       <li><strong>Nightlies</strong> are replaced whenever their project changes, and their count starts again
         from zero: what an old archive got between the last collect and its replacement is lost.</li>
       <li>Signatures (<code>.asc</code>) are not counted. Robots are, everywhere: GitHub does not tell them
@@ -268,15 +264,15 @@ function compareVersions(a, b) {
   return sa.localeCompare(sb, 'en', { numeric: true });
 }
 
-/* Every dated download: {date, project, version, kind, source, n}.
-   galette.eu and TuxFamily figures are monthly: dated on the first of the month. */
+/* Every dated download: {date, project, version, kind, monthly, n}.
+   Monthly figures are dated on the first of the month. */
 function records() {
   const out = [];
   for (const [date, project, version, kind, n] of data.daily) {
-    out.push({ date, project, version, kind, source: 'github', n });
+    out.push({ date, project, version, kind, monthly: false, n });
   }
-  for (const [month, source, project, version, kind, n] of data.monthly) {
-    out.push({ date: month + '-01', project, version, kind, source, n });
+  for (const [month, project, version, kind, n] of data.monthly) {
+    out.push({ date: month + '-01', project, version, kind, monthly: true, n });
   }
   return out;
 }
@@ -289,7 +285,7 @@ function rangeStart() {
 /* Monthly figures only make sense in monthly periods. */
 function usable(r) {
   if (!inProject(r)) return false;
-  if (r.source !== 'github' && state.granularity !== 'month') return false;
+  if (r.monthly && state.granularity !== 'month') return false;
   const start = rangeStart();
   if (start && periodOf(r.date) < periodOf(start)) return false;
   return true;
@@ -454,19 +450,17 @@ function projectLabel(id) {
 function renderTiles(all) {
   const mine = all.filter(inProject);
   const base = data.baseline.filter(([project]) => state.project === 'all' || project === state.project);
-  const github = base.reduce((t, r) => t + r[3], 0) + sum(mine.filter(r => r.source === 'github'));
-  const disk = sum(mine.filter(r => r.source === 'galette.eu'));
-  const tux = sum(mine.filter(r => r.source === 'tuxfamily'));
+  const of = kind => base.filter(r => r[2] === kind).reduce((t, r) => t + r[3], 0) + sum(mine.filter(r => r.kind === kind));
+  const stable = of('stable'), nightly = of('nightly');
   const since = addDays(data.dates[data.dates.length - 1], -30);
-  const recent = mine.filter(r => r.source === 'github' && r.date > since);
+  const recent = mine.filter(r => !r.monthly && r.date > since);
   const tiles = [
-    ['All time', github + disk + tux, 'GitHub, galette.eu and TuxFamily', true],
-    ['On GitHub', github, 'since each archive was uploaded'],
-    ['From galette.eu', disk, 'served from its disk'],
-    ['From TuxFamily', tux, 'since 2011'],
+    ['All time', stable + nightly, 'since 2012', true],
+    ['Releases', stable, 'stable versions and prereleases'],
+    ['Nightlies', nightly, 'development snapshots'],
     data.dates.length < 2
-      ? ['Last 30 days', '—', `on GitHub, from the day after ${data.dates[0]}`]
-      : ['Last 30 days', sum(recent), `on GitHub, ${fmt.format(sum(recent.filter(r => r.kind === 'nightly')))} of them nightlies`],
+      ? ['Last 30 days', '—', `counted daily from the day after ${data.dates[0]}`]
+      : ['Last 30 days', sum(recent), `counted daily, ${fmt.format(sum(recent.filter(r => r.kind === 'nightly')))} of them nightlies`],
   ];
   const box = document.getElementById('tiles');
   box.replaceChildren();
@@ -480,17 +474,13 @@ function renderTiles(all) {
 function renderTime(all) {
   const rows = all.filter(usable);
   const keys = [
-    { key: 'github/stable', label: 'Releases, GitHub', slot: 0 },
-    { key: 'github/nightly', label: 'Nightlies, GitHub', slot: 1 },
-    { key: 'galette.eu/stable', label: 'Releases, galette.eu', slot: 2 },
-    { key: 'galette.eu/nightly', label: 'Nightlies, galette.eu', slot: 3 },
-    { key: 'tuxfamily/stable', label: 'Releases, TuxFamily', slot: 4 },
-    { key: 'tuxfamily/nightly', label: 'Nightlies, TuxFamily', slot: 5 },
-  ].filter(k => rows.some(r => `${r.source}/${r.kind}` === k.key));
-  const { periods, byPeriod } = series(rows, r => `${r.source}/${r.kind}`);
+    { key: 'stable', label: 'Releases', slot: 0 },
+    { key: 'nightly', label: 'Nightlies', slot: 1 },
+  ].filter(k => rows.some(r => r.kind === k.key));
+  const { periods, byPeriod } = series(rows, r => r.kind);
   document.getElementById('time-note').textContent = state.granularity === 'month'
-    ? 'Per month.'
-    : 'galette.eu and TuxFamily figures are monthly: choose Month to see them.';
+    ? 'Per month, since 2012: earlier figures are not available.'
+    : 'Only the downloads counted daily, since the first collect: choose Month to see every download since 2012.';
   legend(document.getElementById('time-legend'), keys);
   columns(document.getElementById('time-chart'), periods, byPeriod, keys,
     `No download dated in this range yet: daily figures start the day after the first collect, ${data.dates[0]}.`);
@@ -528,14 +518,14 @@ function renderSplit(all) {
 
 function renderReleases(all) {
   const first = data.dates[0];
-  const counts = { github: new Map(), 'galette.eu': new Map(), tuxfamily: new Map() };
+  const counts = new Map();
   const k = (p, v) => p + '\u0000' + v;
-  const add = (map, key, n) => map.set(key, (map.get(key) || 0) + n);
+  const add = (key, n) => counts.set(key, (counts.get(key) || 0) + n);
   for (const [project, version, kind, n] of data.baseline) {
-    if (kind === 'stable') add(counts.github, k(project, version), n);
+    if (kind === 'stable') add(k(project, version), n);
   }
   for (const r of all) {
-    if (r.kind === 'stable') add(counts[r.source], k(r.project, r.version), r.n);
+    if (r.kind === 'stable') add(k(r.project, r.version), r.n);
   }
   /* A collect dated D counts the downloads since the one before, early on
      D - 1: a release published on P is first counted on P + 1, and the
@@ -544,21 +534,20 @@ function renderReleases(all) {
     if (published <= first) return '—';
     const end = addDays(published, days);
     if (end > data.dates[data.dates.length - 1]) return '—';
-    return sum(all.filter(r => r.source === 'github' && r.project === project && r.version === version && r.date <= end));
+    return sum(all.filter(r => !r.monthly && r.project === project && r.version === version && r.date <= end));
   };
   const rows = data.releases
     .filter(([project]) => state.project === 'all' || project === state.project)
     .map(([project, version, created, published]) => {
-      const [gh, eu, tux] = ['github', 'galette.eu', 'tuxfamily'].map(s => counts[s].get(k(project, version)) || 0);
       return { project, version, created, cells: [projectLabel(project), version, created, published,
-        within(project, version, published, 7), within(project, version, published, 30), gh, eu, tux, gh + eu + tux] };
+        within(project, version, published, 7), within(project, version, published, 30),
+        counts.get(k(project, version)) || 0] };
     })
     .sort((a, b) => b.created.localeCompare(a.created) || compareVersions(b.version, a.version));
   const box = document.getElementById('releases');
   const shown = showAllReleases ? rows : rows.slice(0, 15);
   table(box, [['Project'], ['Version'], ['Released'], ['On GitHub since'],
-    ['First 7 days', true], ['First 30 days', true], ['GitHub', true], ['galette.eu', true], ['TuxFamily', true],
-    ['Total', true]], shown);
+    ['First 7 days', true], ['First 30 days', true], ['All time', true]], shown);
   if (rows.length > shown.length) {
     const more = el('button', { type: 'button', class: 'more' }, `Show all ${fmt.format(rows.length)} releases`);
     more.addEventListener('click', () => { showAllReleases = true; renderReleases(all); });
@@ -570,20 +559,19 @@ let showAllReleases = false;
 function renderTotals(all) {
   const t = new Map();
   const add = (project, col, n) => {
-    if (!t.has(project)) t.set(project, [0, 0, 0, 0]);
+    if (!t.has(project)) t.set(project, [0, 0]);
     t.get(project)[col] += n;
   };
   for (const [project, , kind, n] of data.baseline) add(project, kind === 'stable' ? 0 : 1, n);
-  const column = { 'galette.eu': 2, tuxfamily: 3 };
-  for (const r of all) add(r.project, column[r.source] ?? (r.kind === 'stable' ? 0 : 1), r.n);
+  for (const r of all) add(r.project, r.kind === 'stable' ? 0 : 1, r.n);
   const rows = data.projects.filter(p => t.has(p.id)).map(p => {
     const values = t.get(p.id);
     return { id: p.id, cells: [p.label, ...values, values.reduce((a, b) => a + b, 0)] };
   });
-  const grand = rows.reduce((acc, r) => acc.map((v, i) => v + r.cells[i + 1]), [0, 0, 0, 0, 0]);
+  const grand = rows.reduce((acc, r) => acc.map((v, i) => v + r.cells[i + 1]), [0, 0, 0]);
   rows.push({ id: 'all', cells: ['All projects', ...grand] });
-  table(document.getElementById('totals'), [['Project'], ['GitHub releases', true], ['GitHub nightlies', true],
-    ['galette.eu', true], ['TuxFamily', true], ['Total', true]], rows, row => {
+  table(document.getElementById('totals'), [['Project'], ['Releases', true], ['Nightlies', true],
+    ['Total', true]], rows, row => {
     state.project = row.id;
     document.getElementById('project').value = row.id;
     render();
@@ -607,8 +595,8 @@ async function main() {
   data = await response.json();
   const last = data.dates[data.dates.length - 1];
   document.getElementById('sub').textContent =
-    `GitHub counts collected every day since ${data.dates[0]}, last on ${last}` +
-    '; galette.eu and TuxFamily by month.';
+    `Downloads since 2012, earlier figures being unfortunately unavailable. Counted every day since ${data.dates[0]}, ` +
+    `last on ${last}; by month before.`;
   const select = document.getElementById('project');
   select.append(el('option', { value: 'all' }, 'All projects'));
   for (const p of data.projects) select.append(el('option', { value: p.id }, p.label));

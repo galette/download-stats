@@ -20,6 +20,9 @@ resumed ones (206). awstats counts them before it looks for robots: they are
 included, as they are on GitHub. Older files only have the SIDER section,
 where an archive is a page, since it is not in NotPageList.
 
+Months before 2012 are skipped: the statistics page starts then, the
+earlier figures are lost or doubtful.
+
 Standard library only: it can run on the server as well.
 """
 
@@ -31,6 +34,7 @@ import sys
 
 ARCHIVE = re.compile(r'^/download/(?!listes-galette/|archives/misc/).*\.(tar\.bz2|tgz|tar\.gz)$')
 FILENAME = re.compile(r'awstats(\d{2})(\d{4})\.')
+FIRST_MONTH = '2012-01'
 
 
 def sections(path):
@@ -85,6 +89,8 @@ def main():
         if not m:
             sys.exit(f'{path}: not an awstats history file (awstatsMMYYYY.<site>.txt)')
         month = f'{m.group(2)}-{m.group(1)}'
+        if month < FIRST_MONTH:
+            continue
         months.add(month)
         for archive, hits in archives(path).items():
             if hits:

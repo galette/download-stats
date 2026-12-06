@@ -12,7 +12,8 @@ history was imported once, it is not followed any more. What it still serves
 are old versions. Its statistics are only a web page,
 https://stats.download.tuxfamily.org/galette/, one request per month. With no
 argument, the last two months are read: the previous one is complete only
-after its last day. --all reads every month since 2011, a few seconds apart.
+after its last day. --all reads every month since 2012, a few seconds apart:
+the months before are incomplete.
 
 The months read replace their lines, the others are kept. Only archives are
 counted, like bin/awstats-extract does: full downloads (200), robots
@@ -30,7 +31,7 @@ import urllib.request
 from datetime import date
 
 URL = 'https://stats.download.tuxfamily.org/awstats.pl?config=galette&framename=mainright&output=downloads&month={month:02d}&year={year}'
-FIRST = (2011, 1)
+FIRST = (2012, 1)
 ROW = re.compile(r'<td class="aws"><a [^>]*>(/galette/[^<]+)</a></td><td>([\d ,.]+)</td>')
 ARCHIVE = re.compile(r'^/galette/(?!listes-galette/|archives/misc/|documentation/).*\.(tar\.bz2|tgz|tar\.gz)$')
 
@@ -59,7 +60,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--output', default=os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'tuxfamily.csv'))
-    parser.add_argument('--all', action='store_true', help='every month since 2011')
+    parser.add_argument('--all', action='store_true', help='every month since 2012')
     parser.add_argument('months', nargs='*', help='YYYY-MM')
     args = parser.parse_args()
 
