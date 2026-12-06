@@ -175,10 +175,10 @@ tbody tr.link:hover { background: var(--page); }
   <section class="card notes">
     <h2>How these figures are made</h2>
     <ul>
-      <li><strong>Since 2012 only.</strong> Galette has been downloaded since 2005, but the figures of the
+      <li><strong>Since 2012 only.</strong> Galette has been downloaded for years before that, but the figures of the
         first years are unfortunately lost, or too doubtful to be shown.</li>
       <li>Archives are counted wherever they were downloaded from:
-        <a href="https://github.com/galette/galette/releases">GitHub releases</a>, the disk of
+        <a href="https://github.com/galette/galette/releases">GitHub releases</a>, the download directory of
         <a href="https://galette.eu/download/">galette.eu</a>, and
         <a href="https://download.tuxfamily.org/galette/">TuxFamily</a>, which served the releases until 2024.</li>
       <li>GitHub keeps a running total for each archive:
@@ -191,8 +191,7 @@ tbody tr.link:hover { background: var(--page); }
         about as many downloads as the others, the oldest included: crawlers, most likely.</li>
       <li><strong>Nightlies</strong> are replaced whenever their project changes, and their count starts again
         from zero: what an old archive got between the last collect and its replacement is lost.</li>
-      <li>Signatures (<code>.asc</code>) are not counted. Robots are, everywhere: GitHub does not tell them
-        apart, and awstats counts a download before it looks for robots.</li>
+      <li>Robots are counted: none of the sources tells them apart.</li>
     </ul>
   </section>
 </main>
