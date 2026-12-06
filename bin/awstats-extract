@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Read the archives downloaded from the disk of galette.eu out of awstats'
+monthly history files, into data/awstats.csv:
+
+    month,path,hits
+    "2024-03","/download/galette-1.0.3.tar.bz2",123
+
+    bin/awstats-extract [--output data/awstats.csv] <awstatsMMYYYY.galette.eu.txt>...
+
+The months read replace their lines in the output, the others are kept: give
+it the whole history once, then the current month whenever it is updated.
+
+Only archives served with a 200 are counted (.tar.bz2, .tgz, .tar.gz). A
+download redirected to GitHub (302) is not: GitHub counts it already.
+Signatures (.asc), mailing list archives, patches and the misc/ directory are
+not Galette downloads.
+
+The DOWNLOADS section, awstats 7 onwards, gives full downloads apart from
+resumed ones (206). awstats counts them before it looks for robots: they are
+included, as they are on GitHub. Older files only have the SIDER section,
+where an archive is a page, since it is not in NotPageList.
+
+Standard library only: it can run on the server as well.
+"""
+
+import argparse
+import csv
+import os
+import re
+import sys
+
+ARCHIVE = re.compile(r'^/download/(?!listes-galette/|archives/misc/).*\.(tar\.bz2|tgz|tar\.gz)$')
+FILENAME = re.compile(r'awstats(\d{2})(\d{4})\.')
+
+
+def sections(path):
+    """{section name: [fields of each line]} for DOWNLOADS and SIDER."""
+    wanted = {'DOWNLOADS', 'SIDER'}
+    found = {}
+    current = None
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            line = line.rstrip('\n')
+            if line.startswith('BEGIN_'):
+                name = line.split()[0][len('BEGIN_'):]
+                current = name if name in wanted else None
+                if current:
+                    found[current] = []
+            elif line.startswith('END_'):
+                current = None
+            elif current and line and not line.startswith('#'):
+                found[current].append(line.split(' '))
+    return found
+
+
+def archives(path):
+    """{archive path: downloads} of one monthly file."""
+    found = sections(path)
+    counts = {}
+    # SIDER: url pages bandwidth entry exit; DOWNLOADS: url hits 206hits
+    # bandwidth. A file has one or the other for a given archive.
+    for section in ('SIDER', 'DOWNLOADS'):
+        per_section = {}
+        for fields in found.get(section, []):
+            if len(fields) >= 2:
+                # /download//galette-x.tar.bz2 is the same file
+                url = re.sub('/{2,}', '/', fields[0])
+                if ARCHIVE.match(url):
+                    per_section[url] = per_section.get(url, 0) + int(fields[1])
+        counts.update(per_section)
+    return counts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--output', default=os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'awstats.csv'))
+    parser.add_argument('files', nargs='+')
+    args = parser.parse_args()
+
+    rows = {}
+    months = set()
+    for path in args.files:
+        m = FILENAME.search(os.path.basename(path))
+        if not m:
+            sys.exit(f'{path}: not an awstats history file (awstatsMMYYYY.<site>.txt)')
+        month = f'{m.group(2)}-{m.group(1)}'
+        months.add(month)
+        for archive, hits in archives(path).items():
+            if hits:
+                rows[(month, archive)] = hits
+
+    if os.path.exists(args.output):
+        with open(args.output, newline='') as f:
+            for row in csv.DictReader(f):
+                if row['month'] not in months:
+                    rows[(row['month'], row['path'])] = int(row['hits'])
+
+    with open(args.output, 'w', newline='') as f:
+        writer = csv.writer(f, quoting=csv.QUOTE_NONNUMERIC, lineterminator='\n')
+        f.write('month,path,hits\n')
+        for (month, archive), hits in sorted(rows.items()):
+            writer.writerow([month, archive, hits])
+    print(f'{len(months)} months read, {len(rows)} lines in {args.output}')
+
+
+if __name__ == '__main__':
+    main()
