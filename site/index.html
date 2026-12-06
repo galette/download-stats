@@ -84,7 +84,11 @@ select {
 .chart svg { display: block; width: 100%; overflow: visible; }
 .chart .empty { padding: 48px 0; text-align: center; color: var(--text-secondary); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 10px; font-size: 13px; color: var(--text-secondary); }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend button { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; margin: -2px -4px;
+  border: 0; border-radius: 4px; background: none; font: inherit; color: inherit; cursor: pointer; }
+.legend button:hover { color: var(--text-primary); }
+.legend button:focus-visible { outline: 2px solid var(--axis); }
+.legend button[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
 .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .tick { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .hit { fill: transparent; cursor: default; outline: none; }
@@ -204,6 +208,8 @@ const fmt = new Intl.NumberFormat('en');
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 const SLOTS = 7;
 const state = { project: 'all', granularity: 'month', range: '1095' };
+/* Series hidden from each chart by a click on the legend. */
+const hidden = { time: new Set(), split: new Set() };
 let data;
 
 function el(tag, attrs, text) {
@@ -403,15 +409,29 @@ function columns(container, periods, byPeriod, keys, emptyText) {
   container.append(root);
 }
 
-function legend(container, keys) {
+/* A click on a series hides it from the chart, or shows it again; the table
+   view keeps every series. */
+function legend(container, keys, off, redraw) {
   container.replaceChildren();
   if (keys.length < 2) return;
   for (const k of keys) {
-    const item = el('span');
+    const item = el('button', { type: 'button', 'aria-pressed': String(!off.has(k.key)),
+      title: off.has(k.key) ? 'Show in the chart' : 'Hide from the chart' });
     const sw = el('i'); sw.style.background = color(k.slot);
     item.append(sw, document.createTextNode(k.label));
+    item.addEventListener('click', () => {
+      if (off.has(k.key)) off.delete(k.key); else off.add(k.key);
+      hideTip();
+      redraw();
+      container.querySelector(`button:nth-child(${keys.indexOf(k) + 1})`).focus();
+    });
     container.append(item);
   }
+}
+function emptyText(keys, off) {
+  return keys.length && keys.every(k => off.has(k.key))
+    ? 'Every series is hidden: click one in the legend to show it again.'
+    : `No download dated in this range yet: daily figures start the day after the first collect, ${data.dates[0]}.`;
 }
 
 function table(container, head, rows, onRow) {
@@ -480,9 +500,9 @@ function renderTime(all) {
   document.getElementById('time-note').textContent = state.granularity === 'month'
     ? 'Per month, since 2012: earlier figures are not available.'
     : 'Only the downloads counted daily, since the first collect: choose Month to see every download since 2012.';
-  legend(document.getElementById('time-legend'), keys);
-  columns(document.getElementById('time-chart'), periods, byPeriod, keys,
-    `No download dated in this range yet: daily figures start the day after the first collect, ${data.dates[0]}.`);
+  legend(document.getElementById('time-legend'), keys, hidden.time, () => renderTime(all));
+  columns(document.getElementById('time-chart'), periods, byPeriod, keys.filter(k => !hidden.time.has(k.key)),
+    emptyText(keys, hidden.time));
   periodTable(document.getElementById('time-table'), periods, byPeriod, keys);
 }
 
@@ -509,9 +529,9 @@ function renderSplit(all) {
   document.getElementById('split-note').textContent = byProject
     ? 'Releases and nightlies. The core, then the plugins by all-time downloads.'
     : `Releases of ${projectLabel(state.project)}, nightlies left out: the ${SLOTS} newest with downloads in the range, older ones together.`;
-  legend(document.getElementById('split-legend'), [...keys].reverse());
-  columns(document.getElementById('split-chart'), periods, byPeriod, keys,
-    `No download dated in this range yet: daily figures start the day after the first collect, ${data.dates[0]}.`);
+  legend(document.getElementById('split-legend'), [...keys].reverse(), hidden.split, () => renderSplit(all));
+  columns(document.getElementById('split-chart'), periods, byPeriod, keys.filter(k => !hidden.split.has(k.key)),
+    emptyText(keys, hidden.split));
   periodTable(document.getElementById('split-table'), periods, byPeriod, [...keys].reverse());
 }
 
@@ -605,6 +625,7 @@ async function main() {
     const control = document.getElementById(id);
     control.value = state[id];
     control.addEventListener('change', () => {
+      if (id === 'project') hidden.split.clear();
       state[id] = control.value;
       showAllReleases = false;
       const url = new URL(location);
