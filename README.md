@@ -44,14 +44,19 @@ Before April 2024, the releases were served by https://download.tuxfamily.org/ga
 still serves the links given out then. `data/tuxfamily.csv`, in the same format, holds them,
 read from [its public awstats](https://stats.download.tuxfamily.org/galette/) by
 `bin/tuxfamily-fetch --all`, once: the downloads moved for good, TuxFamily only serves old
-versions now and is not followed any more. They are only counted there from July 2011, nothing from 2025 to July 2026, and since August
-2026 every archive gets about as many downloads as the others, the oldest included: crawlers,
-most likely.
+versions now and is not followed any more. There is nothing from 2025 to July 2026, and since
+August 2026 every archive gets about as many downloads as the others, the oldest included:
+crawlers, most likely.
+
+Months before 2012 are left out: the figures of the first years are lost (TuxFamily only
+counts from July 2011, galette.eu has no history between 2007 and March 2024) or doubtful.
 
 ## Statistics page
 
 https://galette.github.io/download-stats/, built by `bin/aggregate` from `data/` into the
-`data.json` that [`site/index.html`](site/index.html) reads. To look at it locally:
+`data.json` that [`site/index.html`](site/index.html) reads. GitHub, galette.eu and
+TuxFamily are added together there: where an archive was downloaded from matters to nobody.
+To look at it locally:
 
 ```sh
 bin/aggregate && python3 -m http.server -d site
