@@ -157,7 +157,8 @@ def guess(path, prefixes):
     development snapshot of download/dev/."""
     archive = path.rsplit('/', 1)[-1]
     name = re.sub(r'\.(tar\.bz2|tgz|tar\.gz)$', '', archive)
-    if '/dev/' in path and name.startswith('galette-'):
+    # galette_07_dev_includes: the libraries of a snapshot, shipped apart
+    if '/dev/' in path and name.startswith(('galette-', 'galette_')):
         return CORE, 'dev', 'nightly'
     m = re.match(r'(galette-plugin-.+?)-(dev|\d[\w.-]*)$', name, re.IGNORECASE)
     if m:
@@ -166,7 +167,8 @@ def guess(path, prefixes):
         if m.group(2) == 'dev':
             return project, 'dev', 'nightly'
         return project, m.group(2), 'stable'
-    if name == 'galette-dev':
+    # galette-dev, galette-0.7-dev: the nightly, named after its branch then
+    if re.fullmatch(r'galette-(\d[\d.]*-)?dev', name):
         return CORE, 'dev', 'nightly'
     # galette-sport, a variant of the 0.6x versions
     m = re.match(r'galette-(sport-)?(\d[\w.-]*)$', name)
