@@ -255,6 +255,7 @@ repo,tag,created_at,published_at
 "galette/galette","1.3.3","2026-11-11T07:10:50Z","2026-11-11T08:21:46Z"
 "galette/galette","1.3.4","2026-11-24T07:27:24Z","2026-11-24T08:23:30Z"
 "galette/galette","1.3.5","2026-12-15T08:58:09Z","2026-12-15T09:06:21Z"
+"galette/galette","1.3.6","2026-12-26T20:58:20Z","2026-12-27T13:31:55Z"
 "galette/nightly","galette","2026-12-06T10:45:26Z","2026-12-06T10:52:14Z"
 "galette/nightly","plugin-oauth2","2026-12-06T10:45:26Z","2026-12-06T10:52:19Z"
 "galette/nightly","plugin-activities","2026-12-11T12:04:45Z","2026-12-11T12:22:32Z"
