@@ -8,6 +8,7 @@ repo,tag,created_at,published_at
 "galette-plugins/plugin-activities","1.1.1","2025-12-08T05:23:07Z","2026-09-03T09:17:40Z"
 "galette-plugins/plugin-activities","1.2.0","2026-10-03T11:00:39Z","2026-10-03T11:01:46Z"
 "galette-plugins/plugin-activities","1.2.1","2026-11-10T07:41:40Z","2026-11-10T07:42:48Z"
+"galette-plugins/plugin-activities","1.2.2","2027-01-02T11:25:35Z","2027-01-02T11:44:44Z"
 "galette-plugins/plugin-auto","1.0.0","2013-11-29T21:55:33Z","2026-09-03T09:52:21Z"
 "galette-plugins/plugin-auto","1.1.0","2014-09-14T17:56:54Z","2026-09-03T09:52:24Z"
 "galette-plugins/plugin-auto","1.2.0","2016-10-18T19:17:50Z","2026-09-03T09:52:28Z"
